@@ -28,5 +28,13 @@
   "license": "GPL-3.0-or-later",
   "dependencies": {
     "@homebridge/plugin-ui-utils": "^2.2.6"
+  },
+  "homepage": "https://github.com/romeolazar/hisense-homebridge#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/romeolazar/hisense-homebridge.git"
+  },
+  "bugs": {
+    "url": "https://github.com/romeolazar/hisense-homebridge/issues"
   }
 }
