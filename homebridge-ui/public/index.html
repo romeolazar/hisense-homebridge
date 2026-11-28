@@ -306,7 +306,7 @@
       await homebridge.updatePluginConfig(blocks);
       await homebridge.savePluginConfig();
       state.blocks = blocks; state.config = nextConfig;
-      setStatus('saveStatus', 'Configuration saved. Homebridge will ask to restart to apply changes.');
+      setStatus('saveStatus', 'Configuration saved. Restart Homebridge to apply the changes.');
     } catch (error) {
       setStatus('saveStatus', `Could not save configuration: ${error.message}`, true);
     } finally { updateSaveState(); }
