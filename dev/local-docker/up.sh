@@ -17,7 +17,9 @@ fi
 echo "Using $HISENSE_CALLBACK_ADDRESS for the local callback"
 docker compose -p homebridge-local-test -f "$SCRIPT_DIR/docker-compose.yml" up -d --build
 docker exec homebridge-hisense-local-test mkdir -p /homebridge/plugins/homebridge-hisense-aircon
-docker cp "$PROJECT_DIR/package.json" "$PROJECT_DIR/README.md" "$PROJECT_DIR/LICENSE" "$PROJECT_DIR/config.schema.json" "$PROJECT_DIR/index.js" "$PROJECT_DIR/lib" "$PROJECT_DIR/homebridge-ui" homebridge-hisense-local-test:/homebridge/plugins/homebridge-hisense-aircon/
+for path in package.json README.md LICENSE config.schema.json index.js lib homebridge-ui; do
+  docker cp "$PROJECT_DIR/$path" homebridge-hisense-local-test:/homebridge/plugins/homebridge-hisense-aircon/
+done
 docker cp "$SCRIPT_DIR/homebridge-package.json" homebridge-hisense-local-test:/homebridge/package.json
 docker exec homebridge-hisense-local-test npm install --prefix /homebridge --omit=dev --no-audit --no-fund
 docker restart homebridge-hisense-local-test
