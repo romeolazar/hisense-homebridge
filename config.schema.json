@@ -1,0 +1,149 @@
+{
+  "pluginAlias": "HisenseAircon",
+  "pluginType": "platform",
+  "singular": true,
+  "customUi": true,
+  "headerDisplay": "Choose which local Hisense air-conditioner controls HomeKit should show for each device.",
+  "schema": {
+    "type": "object",
+    "required": ["name", "callbackAddress", "devices"],
+    "properties": {
+      "name": {
+        "title": "Platform name",
+        "type": "string",
+        "const": "Hisense Air Conditioners",
+        "default": "Hisense Air Conditioners"
+      },
+      "callbackAddress": {
+        "title": "Homebridge local IP address",
+        "type": "string",
+        "description": "The IPv4 address the air conditioner can reach on your LAN."
+      },
+      "callbackPort": {
+        "title": "Callback port",
+        "type": "integer",
+        "const": 8126,
+        "default": 8126,
+        "minimum": 8126,
+        "maximum": 8126
+      },
+      "devices": {
+        "title": "Air conditioners",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["name", "address", "macAddress", "lanKey", "lanKeyId"],
+          "properties": {
+            "name": {
+              "title": "Accessory name",
+              "type": "string"
+            },
+            "address": {
+              "title": "Device IP address",
+              "type": "string"
+            },
+            "macAddress": {
+              "title": "MAC address",
+              "type": "string"
+            },
+            "lanKey": {
+              "title": "Local LAN key",
+              "type": "string",
+              "format": "password",
+              "description": "Private key used for local Ayla communication."
+            },
+            "lanKeyId": {
+              "title": "LAN key ID",
+              "type": "integer",
+              "minimum": 1
+            },
+            "model": {
+              "title": "Model shown in Apple Home",
+              "type": "string",
+              "description": "Commercial model shown in the manufacturer's app."
+            },
+            "manufacturer": {
+              "title": "Manufacturer shown in Apple Home",
+              "type": "string",
+              "default": "Hisense"
+            },
+            "serialNumber": {
+              "title": "Serial number shown in Apple Home",
+              "type": "string",
+              "description": "Enter the serial number from the appliance label. The Wi-Fi MAC address is kept internally and is not used as the serial number."
+            },
+            "firmwareRevision": {
+              "title": "Firmware revision shown in Apple Home",
+              "type": "string",
+              "description": "Optional. Leave blank unless the appliance reports a confirmed firmware version."
+            },
+            "hardwareRevision": {
+              "title": "Hardware revision shown in Apple Home",
+              "type": "string",
+              "description": "Optional. Leave blank unless the appliance reports a confirmed hardware revision."
+            },
+            "sleepLevel": {
+              "title": "Sleep level",
+              "type": "integer",
+              "default": 1,
+              "minimum": 1,
+              "maximum": 4,
+              "description": "Level used when the Sleep Mode switch is turned on."
+            },
+            "features": {
+              "title": "Show these controls in HomeKit",
+              "type": "object",
+              "properties": {
+                "verticalSwing": {
+                  "title": "Vertical airflow",
+                  "type": "boolean",
+                  "default": true
+                },
+                "fanSpeed": {
+                  "title": "Fan speed control",
+                  "type": "boolean",
+                  "default": false
+                },
+                "sleepMode": {
+                  "title": "Sleep mode switch",
+                  "type": "boolean",
+                  "default": false
+                },
+                "fastHeatCool": {
+                  "title": "Fast heating/cooling",
+                  "type": "boolean",
+                  "default": false
+                },
+                "quietMode": {
+                  "title": "Quiet mode",
+                  "type": "boolean",
+                  "default": false
+                },
+                "energySaving": {
+                  "title": "Energy saving",
+                  "type": "boolean",
+                  "default": false
+                },
+                "temperatureUnit": {
+                  "title": "Sync temperature unit with AC",
+                  "type": "boolean",
+                  "default": false
+                },
+                "fanOnlyMode": {
+                  "title": "Fan-only mode switch",
+                  "type": "boolean",
+                  "default": false
+                },
+                "dryMode": {
+                  "title": "Dry mode switch",
+                  "type": "boolean",
+                  "default": false
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

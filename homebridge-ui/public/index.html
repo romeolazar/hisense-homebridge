@@ -1,0 +1,317 @@
+<style>
+  .hb-wrap { max-width: 900px; margin: 0 auto; }
+  .hb-section { margin: 1rem 0; padding: 1rem; border: 1px solid var(--bs-border-color); border-radius: .5rem; }
+  .hb-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .75rem; }
+  .hb-device { margin: 1rem 0; padding: 1rem; border: 1px solid var(--bs-border-color); border-radius: .5rem; }
+  .hb-features { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .25rem .75rem; }
+  .hb-muted { color: var(--bs-secondary-color); }
+  .hb-inline { display: flex; gap: .5rem; align-items: end; flex-wrap: wrap; }
+  [hidden] { display: none !important; }
+</style>
+
+<div class="hb-wrap">
+  <h3>Hisense Air Conditioners</h3>
+  <p class="hb-muted">Sign in once to discover devices and their Ayla LAN keys. The account password and temporary token are not saved; the local LAN key is required for ongoing control.</p>
+
+  <section class="hb-section">
+    <h4>1. Discover from HiSmart Life / Hisense</h4>
+    <div class="hb-grid">
+      <div>
+        <label class="form-label" for="app">App and region</label>
+        <select id="app" class="form-select">
+          <option value="hisense-eu">HiSmart Life — Europe</option>
+          <option value="hismart-eu">Smart-Living — Europe</option>
+          <option value="hismart-us">AI-Home — United States</option>
+          <option value="hisense-us">HiSmart Home — United States</option>
+        </select>
+      </div>
+      <div>
+        <label class="form-label" for="email">Account email</label>
+        <input id="email" class="form-control" type="email" autocomplete="username">
+      </div>
+      <div>
+        <label class="form-label" for="password">Account password</label>
+        <input id="password" class="form-control" type="password" autocomplete="current-password">
+      </div>
+    </div>
+    <div class="hb-inline mt-3">
+      <button id="discover" type="button" class="btn btn-primary">Sign in and discover</button>
+      <span id="discoverStatus" class="hb-muted" role="status"></span>
+    </div>
+    <div id="cloudResults" class="mt-3" hidden>
+      <div id="cloudDeviceList"></div>
+      <button id="addCloudDevices" type="button" class="btn btn-outline-primary mt-2">Add selected devices</button>
+    </div>
+  </section>
+
+  <section class="hb-section">
+    <h4>2. Homebridge callback</h4>
+    <p class="hb-muted">The AC sends local replies to this address. Homebridge detects it automatically. Callback port is fixed at 8126.</p>
+    <div class="hb-grid">
+      <div><span class="form-label">Platform name</span><div><strong>Hisense Air Conditioners</strong></div></div>
+      <div><span class="form-label">Homebridge LAN address</span><div id="callbackAddress">Waiting for device selection</div></div>
+      <div><span class="form-label">Callback port</span><div><strong>8126</strong></div></div>
+    </div>
+    <div class="hb-inline mt-2"><span id="callbackStatus" class="hb-muted" role="status"></span></div>
+  </section>
+
+  <section class="hb-section">
+    <div class="hb-inline" style="justify-content:space-between">
+      <div>
+        <h4 class="mb-1">3. Air conditioners</h4>
+        <p class="hb-muted mb-0">The MAC remains the stable HomeKit identity. Select optional controls for each AC below.</p>
+      </div>
+    </div>
+    <div id="devices"></div>
+    <div class="hb-inline mt-3">
+      <button id="addManual" type="button" class="btn btn-outline-secondary">Add manually</button>
+    </div>
+  </section>
+
+  <div class="hb-inline mb-3">
+    <button id="save" type="button" class="btn btn-success">Save configuration</button>
+    <span id="saveStatus" class="hb-muted" role="status"></span>
+  </div>
+</div>
+
+<script>
+(() => {
+  const byId = (id) => document.getElementById(id);
+  const featureLabels = {
+    verticalSwing: 'Vertical airflow', fanSpeed: 'Fan speed control', sleepMode: 'Sleep mode',
+    fastHeatCool: 'Fast heating/cooling', quietMode: 'Quiet mode', energySaving: 'Energy saving',
+    temperatureUnit: 'Sync temperature unit', fanOnlyMode: 'Fan-only mode', dryMode: 'Dry mode',
+  };
+  const defaultFeatures = {
+    verticalSwing: true, fanSpeed: false, sleepMode: false, fastHeatCool: false,
+    quietMode: false, energySaving: false, temperatureUnit: false, fanOnlyMode: false, dryMode: false,
+  };
+  const PLATFORM_LABEL = 'Hisense Air Conditioners';
+  const CALLBACK_PORT = 8126;
+  const state = { blocks: [], config: null, devices: [], discovery: null, callbackAddress: '' };
+  let callbackDetectionTimer;
+  const setStatus = (id, message, isError = false) => {
+    const node = byId(id);
+    node.textContent = message;
+    node.classList.toggle('text-danger', isError);
+    node.classList.toggle('text-success', !isError && Boolean(message));
+  };
+  const cleanMac = (value) => String(value || '').replace(/[^a-f0-9]/gi, '').toLowerCase();
+  const validIPv4 = (value) => {
+    const octets = String(value || '').split('.');
+    return octets.length === 4 && octets.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255 && String(Number(part)) === part);
+  };
+  const defaultDevice = () => ({
+    name: '', address: '', macAddress: '', lanKey: '', lanKeyId: '',
+    manufacturer: 'Hisense', model: '', serialNumber: '', firmwareRevision: '',
+    hardwareRevision: '', sleepLevel: 1, features: { ...defaultFeatures },
+  });
+
+  function field(label, key, value, type = 'text') {
+    const wrap = document.createElement('div');
+    const inputId = `device-${key}-${Math.random().toString(36).slice(2)}`;
+    const title = document.createElement('label');
+    title.className = 'form-label'; title.htmlFor = inputId; title.textContent = label;
+    const input = document.createElement('input');
+    input.className = 'form-control'; input.id = inputId; input.type = type; input.value = value ?? '';
+    if (type === 'number') input.step = '1';
+    wrap.append(title, input);
+    return { wrap, input };
+  }
+
+  function renderDevices() {
+    const host = byId('devices'); host.replaceChildren();
+    state.devices.forEach((device, index) => {
+      device.features = { ...defaultFeatures, ...(device.features || {}) };
+      const card = document.createElement('article'); card.className = 'hb-device';
+      const header = document.createElement('div'); header.className = 'hb-inline';
+      const title = document.createElement('h5'); title.textContent = device.name || `AC ${index + 1}`;
+      const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'btn btn-sm btn-outline-danger'; remove.textContent = 'Remove';
+      remove.addEventListener('click', () => { state.devices.splice(index, 1); renderDevices(); updateSaveState(); });
+      header.append(title, remove); card.append(header);
+
+      const grid = document.createElement('div'); grid.className = 'hb-grid';
+      const fields = [
+        ['Accessory name', 'name', 'text'], ['Device IP', 'address', 'text'], ['MAC address', 'macAddress', 'text'],
+        ['Local LAN key', 'lanKey', 'password'], ['LAN key ID', 'lanKeyId', 'number'],
+        ['Manufacturer', 'manufacturer', 'text'], ['Model', 'model', 'text'], ['Serial number', 'serialNumber', 'text'],
+        ['Firmware revision', 'firmwareRevision', 'text'], ['Hardware revision', 'hardwareRevision', 'text'],
+        ['Sleep level', 'sleepLevel', 'number'],
+      ];
+      for (const [label, key, type] of fields) {
+        const control = field(label, `${index}-${key}`, device[key], type);
+        control.input.autocomplete = key === 'lanKey' ? 'new-password' : 'off';
+        control.input.addEventListener('input', () => {
+          device[key] = control.input.value;
+          title.textContent = device.name || `AC ${index + 1}`;
+          updateSaveState();
+          if (key === 'address' && validIPv4(device.address)) {
+            clearTimeout(callbackDetectionTimer);
+            callbackDetectionTimer = setTimeout(() => detectCallback(device.address), 400);
+          }
+        });
+        grid.append(control.wrap);
+      }
+      card.append(grid);
+
+      const featureTitle = document.createElement('h6'); featureTitle.className = 'mt-3'; featureTitle.textContent = 'Show these controls in Apple Home';
+      const features = document.createElement('div'); features.className = 'hb-features';
+      for (const [key, label] of Object.entries(featureLabels)) {
+        const wrapper = document.createElement('label'); wrapper.className = 'form-check';
+        const input = document.createElement('input'); input.className = 'form-check-input'; input.type = 'checkbox'; input.checked = Boolean(device.features[key]);
+        input.addEventListener('change', () => { device.features[key] = input.checked; updateSaveState(); });
+        const text = document.createElement('span'); text.className = 'form-check-label'; text.textContent = label;
+        wrapper.append(input, text); features.append(wrapper);
+      }
+      card.append(featureTitle, features); host.append(card);
+    });
+    updateSaveState();
+  }
+
+  function configFromState() {
+    return {
+      platform: 'HisenseAircon',
+      name: PLATFORM_LABEL,
+      callbackAddress: state.callbackAddress,
+      callbackPort: CALLBACK_PORT,
+      devices: state.devices.map((device) => ({
+        ...device,
+        lanKeyId: Number(device.lanKeyId),
+        sleepLevel: Math.min(4, Math.max(1, Number(device.sleepLevel) || 1)),
+        features: { ...defaultFeatures, ...(device.features || {}) },
+      })),
+    };
+  }
+
+  function validConfig() {
+    const config = configFromState();
+    return Boolean(validIPv4(config.callbackAddress) && config.callbackPort === CALLBACK_PORT && config.devices.length && config.devices.every((device) =>
+        device.name && validIPv4(device.address) && cleanMac(device.macAddress).length === 12 &&
+        device.lanKey && Number.isInteger(device.lanKeyId) && device.lanKeyId > 0));
+  }
+
+  function updateSaveState() {
+    byId('save').disabled = !validConfig();
+  }
+
+  function renderCloudResults() {
+    const host = byId('cloudDeviceList'); host.replaceChildren();
+    const results = state.discovery;
+    if (!results) { byId('cloudResults').hidden = true; return; }
+    byId('cloudResults').hidden = false;
+    results.devices.forEach((device) => {
+      const row = document.createElement('label'); row.className = 'form-check d-block p-2 border-bottom';
+      const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.className = 'form-check-input me-2'; checkbox.value = device.id;
+      const text = document.createElement('span');
+      text.textContent = `${device.name} — ${device.address} — ${device.macAddress || 'MAC unavailable'}${device.model ? ` — ${device.model}` : ''}`;
+      row.append(checkbox, text); host.append(row);
+    });
+    if (!results.devices.length) {
+      const empty = document.createElement('p'); empty.className = 'text-warning';
+      empty.textContent = 'No devices with complete LAN details were found for this account.'; host.append(empty);
+    }
+  }
+
+  async function detectCallback(targetAddress) {
+    const device = state.devices.find((item) => item.address === targetAddress) || state.devices.find((item) => item.address);
+    if (!device) return;
+    setStatus('callbackStatus', 'Detecting…');
+    try {
+      const result = await homebridge.request('/suggest-callback', { address: device.address });
+      state.callbackAddress = result.address;
+      byId('callbackAddress').textContent = result.address;
+      const existingUsesPort = state.config && state.config.callbackAddress && Number(state.config.callbackPort || CALLBACK_PORT) === CALLBACK_PORT;
+      if (existingUsesPort) {
+        setStatus('callbackStatus', `Detected ${result.address}. Fixed callback port 8126 is already assigned to this plugin.`);
+      } else {
+        const port = await homebridge.request('/check-port', { port: CALLBACK_PORT });
+        setStatus('callbackStatus', port.available ? `Detected ${result.address}; port 8126 is available.` : `Detected ${result.address}, but port 8126 is already in use.`, !port.available);
+      }
+      updateSaveState();
+    } catch (error) { setStatus('callbackStatus', error.message, true); }
+  }
+
+  async function init() {
+    homebridge.disableSaveButton();
+    try {
+      state.blocks = await homebridge.getPluginConfig();
+      state.config = state.blocks.find((block) => block.platform === 'HisenseAircon') || null;
+      const config = state.config || {};
+      state.callbackAddress = config.callbackAddress || '';
+      byId('callbackAddress').textContent = state.callbackAddress || 'Waiting for device selection';
+      state.devices = (config.devices || []).map((device) => ({ ...defaultDevice(), ...device, features: { ...defaultFeatures, ...(device.features || {}) } }));
+      renderDevices();
+      if (state.devices.some((device) => device.address)) await detectCallback(state.devices.find((device) => device.address).address);
+    } catch (error) {
+      setStatus('saveStatus', `Could not load current settings: ${error.message}`, true);
+    }
+  }
+
+  byId('discover').addEventListener('click', async () => {
+    const button = byId('discover'); button.disabled = true;
+    setStatus('discoverStatus', 'Signing in and looking for devices…');
+    state.discovery = null; renderCloudResults();
+    const password = byId('password').value;
+    const email = byId('email').value.trim();
+    try {
+      const result = await homebridge.request('/discover', {
+        app: byId('app').value, email, password,
+      });
+      state.discovery = result;
+      setStatus('discoverStatus', `Found ${result.devices.length} device(s).`);
+      renderCloudResults();
+    } catch (error) { setStatus('discoverStatus', error.message, true); }
+    finally { byId('password').value = ''; button.disabled = false; }
+  });
+
+  byId('addCloudDevices').addEventListener('click', async () => {
+    const selected = [...byId('cloudDeviceList').querySelectorAll('input[type=checkbox]:checked')].map((node) => node.value);
+    if (!state.discovery || !selected.length) { setStatus('discoverStatus', 'Select at least one device.', true); return; }
+    byId('addCloudDevices').disabled = true;
+    try {
+      const additions = await homebridge.request('/selected-devices', { sessionId: state.discovery.sessionId, ids: selected });
+      for (const discovered of additions) {
+        const existing = state.devices.find((device) => cleanMac(device.macAddress) === cleanMac(discovered.macAddress));
+        if (existing) {
+          existing.address = discovered.address;
+          existing.lanKey = discovered.lanKey;
+          existing.lanKeyId = discovered.lanKeyId;
+          if (discovered.model && !existing.model) existing.model = discovered.model;
+          if (discovered.firmwareRevision) existing.firmwareRevision = discovered.firmwareRevision;
+        } else {
+          state.devices.push({ ...defaultDevice(), ...discovered, features: { ...defaultFeatures } });
+        }
+      }
+      state.discovery = null; renderCloudResults(); renderDevices();
+      setStatus('discoverStatus', `Added ${additions.length} device(s).`);
+      await detectCallback(additions[0].address);
+    } catch (error) { setStatus('discoverStatus', error.message, true); }
+    finally { byId('addCloudDevices').disabled = false; }
+  });
+
+  byId('addManual').addEventListener('click', () => {
+    state.devices.push(defaultDevice()); renderDevices();
+    setStatus('saveStatus', 'Enter the device IP, MAC, LAN key and key ID.');
+  });
+
+
+  byId('save').addEventListener('click', async () => {
+    if (!validConfig()) { setStatus('saveStatus', 'Complete the required device and callback fields.', true); return; }
+    byId('save').disabled = true; setStatus('saveStatus', 'Saving…');
+    try {
+      const nextConfig = configFromState();
+      const blocks = [...state.blocks];
+      const index = blocks.findIndex((block) => block.platform === 'HisenseAircon');
+      if (index < 0) blocks.push(nextConfig); else blocks[index] = nextConfig;
+      await homebridge.updatePluginConfig(blocks);
+      await homebridge.savePluginConfig();
+      state.blocks = blocks; state.config = nextConfig;
+      setStatus('saveStatus', 'Configuration saved. Homebridge will ask to restart to apply changes.');
+    } catch (error) {
+      setStatus('saveStatus', `Could not save configuration: ${error.message}`, true);
+    } finally { updateSaveState(); }
+  });
+
+  homebridge.addEventListener('ready', init);
+})();
+</script>

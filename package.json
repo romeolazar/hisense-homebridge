@@ -1,0 +1,32 @@
+{
+  "name": "homebridge-hisense-aircon",
+  "version": "0.1.0",
+  "description": "Homebridge platform for Hisense/Ayla local-network air conditioners",
+  "displayName": "Hisense Air Conditioners",
+  "main": "index.js",
+  "files": [
+    "index.js",
+    "config.schema.json",
+    "lib/",
+    "homebridge-ui/",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18",
+    "homebridge": ">=2.0.0"
+  },
+  "keywords": [
+    "homebridge-plugin",
+    "supports-hap",
+    "homebridge",
+    "homebridge-platform",
+    "hisense",
+    "ayla",
+    "air-conditioner"
+  ],
+  "license": "GPL-3.0-or-later",
+  "dependencies": {
+    "@homebridge/plugin-ui-utils": "^2.2.6"
+  }
+}

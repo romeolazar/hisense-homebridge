@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "homebridge": "2.5.0",
+    "homebridge-hisense-aircon": "file:./plugins/homebridge-hisense-aircon"
+  }
+}

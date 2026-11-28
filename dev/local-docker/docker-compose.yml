@@ -1,0 +1,18 @@
+services:
+  homebridge-hisense-test:
+    build:
+      context: ../..
+      dockerfile: dev/local-docker/Dockerfile
+    image: homebridge-hisense-local-test:latest
+    container_name: homebridge-hisense-local-test
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      TZ: Europe/Bucharest
+      HOMEBRIDGE_CONFIG_UI: "1"
+      HISENSE_CALLBACK_ADDRESS: ${HISENSE_CALLBACK_ADDRESS:-}
+    volumes:
+      - homebridge-hisense-test-data-v2:/homebridge
+volumes:
+  homebridge-hisense-test-data-v2:
+    name: homebridge-hisense-test-data-v2
