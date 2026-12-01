@@ -69,7 +69,6 @@
   </section>
 
   <div class="hb-inline mb-3">
-    <button id="save" type="button" class="btn btn-success">Save configuration</button>
     <span id="saveStatus" class="hb-muted" role="status"></span>
   </div>
 </div>
@@ -88,8 +87,11 @@
   };
   const PLATFORM_LABEL = 'Hisense Air Conditioners';
   const CALLBACK_PORT = 8126;
-  const state = { blocks: [], config: null, devices: [], discovery: null, callbackAddress: '' };
+  const state = { blocks: [], config: null, devices: [], discovery: null, callbackAddress: '', dirty: false, callbackDetectionPending: false };
   let callbackDetectionTimer;
+  let configSyncTimer;
+  let configSyncRevision = 0;
+  let configSyncPromise = Promise.resolve();
   const setStatus = (id, message, isError = false) => {
     const node = byId(id);
     node.textContent = message;
@@ -127,7 +129,7 @@
       const header = document.createElement('div'); header.className = 'hb-inline';
       const title = document.createElement('h5'); title.textContent = device.name || `AC ${index + 1}`;
       const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'btn btn-sm btn-outline-danger'; remove.textContent = 'Remove';
-      remove.addEventListener('click', () => { state.devices.splice(index, 1); renderDevices(); updateSaveState(); });
+      remove.addEventListener('click', () => { state.devices.splice(index, 1); state.dirty = true; renderDevices(); updateSaveState(); });
       header.append(title, remove); card.append(header);
 
       const grid = document.createElement('div'); grid.className = 'hb-grid';
@@ -143,12 +145,19 @@
         control.input.autocomplete = key === 'lanKey' ? 'new-password' : 'off';
         control.input.addEventListener('input', () => {
           device[key] = control.input.value;
+          state.dirty = true;
           title.textContent = device.name || `AC ${index + 1}`;
-          updateSaveState();
-          if (key === 'address' && validIPv4(device.address)) {
+          if (key === 'address') {
             clearTimeout(callbackDetectionTimer);
-            callbackDetectionTimer = setTimeout(() => detectCallback(device.address), 400);
+            state.callbackDetectionPending = false;
+            if (validIPv4(device.address)) {
+              state.callbackAddress = '';
+              state.callbackDetectionPending = true;
+              byId('callbackAddress').textContent = 'Detecting from device route…';
+              callbackDetectionTimer = setTimeout(() => detectCallback(device.address), 400);
+            }
           }
+          updateSaveState();
         });
         grid.append(control.wrap);
       }
@@ -159,7 +168,7 @@
       for (const [key, label] of Object.entries(featureLabels)) {
         const wrapper = document.createElement('label'); wrapper.className = 'form-check';
         const input = document.createElement('input'); input.className = 'form-check-input'; input.type = 'checkbox'; input.checked = Boolean(device.features[key]);
-        input.addEventListener('change', () => { device.features[key] = input.checked; updateSaveState(); });
+        input.addEventListener('change', () => { device.features[key] = input.checked; state.dirty = true; updateSaveState(); });
         const text = document.createElement('span'); text.className = 'form-check-label'; text.textContent = label;
         wrapper.append(input, text); features.append(wrapper);
       }
@@ -185,13 +194,47 @@
 
   function validConfig() {
     const config = configFromState();
-    return Boolean(validIPv4(config.callbackAddress) && config.callbackPort === CALLBACK_PORT && config.devices.length && config.devices.every((device) =>
+    return Boolean(validIPv4(config.callbackAddress) && config.callbackPort === CALLBACK_PORT && config.devices.every((device) =>
         device.name && validIPv4(device.address) && cleanMac(device.macAddress).length === 12 &&
         device.lanKey && Number.isInteger(device.lanKeyId) && device.lanKeyId > 0));
   }
 
   function updateSaveState() {
-    byId('save').disabled = !validConfig();
+    clearTimeout(configSyncTimer);
+    const revision = ++configSyncRevision;
+    homebridge.disableSaveButton();
+    if (!state.dirty) {
+      setStatus('saveStatus', '');
+      return;
+    }
+    if (state.callbackDetectionPending) {
+      setStatus('saveStatus', 'Detecting the callback address…');
+      return;
+    }
+    if (!validConfig()) {
+      setStatus('saveStatus', 'Complete the required device fields before saving.', true);
+      return;
+    }
+    setStatus('saveStatus', 'Preparing configuration…');
+    configSyncTimer = setTimeout(() => {
+      configSyncPromise = configSyncPromise.then(async () => {
+        if (revision !== configSyncRevision) return;
+        const nextConfig = configFromState();
+        const blocks = [...state.blocks];
+        const index = blocks.findIndex((block) => block.platform === 'HisenseAircon');
+        if (index < 0) blocks.push(nextConfig); else blocks[index] = nextConfig;
+        await homebridge.updatePluginConfig(blocks);
+        if (revision !== configSyncRevision) return;
+        state.blocks = blocks;
+        state.config = nextConfig;
+        homebridge.enableSaveButton();
+        setStatus('saveStatus', 'Changes ready. Use the Homebridge Save button below to save and restart.');
+      }).catch((error) => {
+        if (revision !== configSyncRevision) return;
+        homebridge.disableSaveButton();
+        setStatus('saveStatus', `Could not update Homebridge configuration: ${error.message}`, true);
+      });
+    }, 300);
   }
 
   function renderCloudResults() {
@@ -215,9 +258,12 @@
   async function detectCallback(targetAddress) {
     const device = state.devices.find((item) => item.address === targetAddress) || state.devices.find((item) => item.address);
     if (!device) return;
+    state.callbackDetectionPending = true;
+    updateSaveState();
     setStatus('callbackStatus', 'Detecting…');
     try {
       const result = await homebridge.request('/suggest-callback', { address: device.address });
+      if (state.callbackAddress !== result.address && state.config) state.dirty = true;
       state.callbackAddress = result.address;
       byId('callbackAddress').textContent = result.address;
       const existingUsesPort = state.config && state.config.callbackAddress && Number(state.config.callbackPort || CALLBACK_PORT) === CALLBACK_PORT;
@@ -227,8 +273,12 @@
         const port = await homebridge.request('/check-port', { port: CALLBACK_PORT });
         setStatus('callbackStatus', port.available ? `Detected ${result.address}; port 8126 is available.` : `Detected ${result.address}, but port 8126 is already in use.`, !port.available);
       }
+    } catch (error) {
+      setStatus('callbackStatus', error.message, true);
+    } finally {
+      state.callbackDetectionPending = false;
       updateSaveState();
-    } catch (error) { setStatus('callbackStatus', error.message, true); }
+    }
   }
 
   async function init() {
@@ -270,6 +320,7 @@
     byId('addCloudDevices').disabled = true;
     try {
       const additions = await homebridge.request('/selected-devices', { sessionId: state.discovery.sessionId, ids: selected });
+      state.dirty = true;
       for (const discovered of additions) {
         const existing = state.devices.find((device) => cleanMac(device.macAddress) === cleanMac(discovered.macAddress));
         if (existing) {
@@ -290,26 +341,10 @@
   });
 
   byId('addManual').addEventListener('click', () => {
-    state.devices.push(defaultDevice()); renderDevices();
+    state.devices.push(defaultDevice());
+    state.dirty = true;
+    renderDevices();
     setStatus('saveStatus', 'Enter the device IP, MAC, LAN key and key ID.');
-  });
-
-
-  byId('save').addEventListener('click', async () => {
-    if (!validConfig()) { setStatus('saveStatus', 'Complete the required device and callback fields.', true); return; }
-    byId('save').disabled = true; setStatus('saveStatus', 'Saving…');
-    try {
-      const nextConfig = configFromState();
-      const blocks = [...state.blocks];
-      const index = blocks.findIndex((block) => block.platform === 'HisenseAircon');
-      if (index < 0) blocks.push(nextConfig); else blocks[index] = nextConfig;
-      await homebridge.updatePluginConfig(blocks);
-      await homebridge.savePluginConfig();
-      state.blocks = blocks; state.config = nextConfig;
-      setStatus('saveStatus', 'Configuration saved. Restart Homebridge to apply the changes.');
-    } catch (error) {
-      setStatus('saveStatus', `Could not save configuration: ${error.message}`, true);
-    } finally { updateSaveState(); }
   });
 
   homebridge.addEventListener('ready', init);
