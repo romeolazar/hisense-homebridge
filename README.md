@@ -1,5 +1,7 @@
 # Homebridge Hisense Air Conditioner (Ayla LAN)
 
+<p align="center"><img src="assets/plugin-icon.png" alt="Hisense Air Conditioners plugin icon" width="128"></p>
+
 This is an early local-network port of the Ayla protocol used by the Home
 Assistant integration [cvladan/hassio-hacs-hisense-aircon](https://github.com/cvladan/hassio-hacs-hisense-aircon).
 It uses the device LAN key and key ID obtained through the plugin setup wizard

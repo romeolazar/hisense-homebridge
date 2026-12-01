@@ -1,12 +1,13 @@
 {
   "name": "homebridge-hisense-aircon",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Homebridge platform for Hisense/Ayla local-network air conditioners",
   "displayName": "Hisense Air Conditioners",
   "main": "index.js",
   "files": [
     "index.js",
     "config.schema.json",
+    "assets/",
     "lib/",
     "homebridge-ui/",
     "README.md",
